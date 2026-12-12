@@ -56,8 +56,9 @@ mkdir -p site backups tmp content-snapshots
 for f in justfile SKILL.md AGENTS.md .gitignore; do
   cp "$AGENT_HOME/workspace-template/$f" "$WORK_DIR/$f"
 done
+rm -rf skills && cp -r "$AGENT_HOME/workspace-template/skills" skills
 [[ -f HISTORY.md ]] || cp "$AGENT_HOME/workspace-template/HISTORY.md" HISTORY.md
-git add justfile SKILL.md AGENTS.md .gitignore HISTORY.md
+git add -A justfile SKILL.md AGENTS.md .gitignore HISTORY.md skills
 git diff --cached --quiet || git commit -q -m "workspace: update managed files"
 
 if [[ -n "${GIT_REMOTE:-}" ]]; then

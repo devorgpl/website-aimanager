@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Content changes through the Joomla API, with a git-tracked JSON snapshot before and after each write.
-#   content.sh get <articles|modules> <id>
-#   content.sh update <articles|modules> <id> <json-file>   (JSON body: only the fields to change)
+#   content.sh get <articles|modules|styles> <id>
+#   content.sh update <articles|modules|styles> <id> <json-file>   (JSON body: only the fields to change)
+#   content.sh styles                                       (list site template styles)
 #   content.sh restore <content-snapshots/...json>          (write a snapshot back)
 #   content.sh find <query>                                 (search articles by title/text)
 source "$(dirname "$0")/lib.sh"
@@ -13,10 +14,22 @@ endpoint() {
   case "$1" in
     articles|article) echo "content/articles/$2" ;;
     modules|module) echo "modules/site/$2" ;;
-    *) die "type must be articles or modules" ;;
+    styles|style|template-styles) echo "templates/styles/site/$2" ;;
+    *) die "type must be articles, modules or styles" ;;
   esac
 }
-kind() { case "$1" in article|articles) echo articles ;; module|modules) echo modules ;; esac; }
+kind() { case "$1" in article|articles) echo articles ;; module|modules) echo modules ;; styles|style|template-styles) echo template-styles ;; esac; }
+
+# Template style params may come back as a JSON string or an object; always work with an object.
+PARAMS_OBJ='(if (.params|type) == "string" then (.params|fromjson? // {}) else (.params // {}) end)'
+
+# Body for a template style PATCH: the API replaces params as a whole, so merge the changed
+# params into the current ones. <snapshot> <body-file> -> merged body on stdout
+style_body() {
+  jq -n --slurpfile cur "$1" --slurpfile body "$2" "
+    (\$cur[0].data.attributes | $PARAMS_OBJ) as \$p
+    | \$body[0] + (if \$body[0] | has(\"params\") then {params: (\$p * \$body[0].params)} else {} end)"
+}
 
 snapshot() { # <type> <id> -> writes content-snapshots/<type>/<id>.json
   local t; t="$(kind "$1")"
@@ -44,11 +57,23 @@ case "$cmd" in
     jq -e 'type == "object"' "$body" >/dev/null || die "$body must contain a JSON object"
     f="$(snapshot "$t" "$id")"
     commit_snap "$f" "snapshot: $(kind "$t") $id (before change)"
-    "$API" PATCH "$(endpoint "$t" "$id")" "@$body" >/dev/null
+    send="$body"
+    if [[ "$(kind "$t")" == template-styles ]]; then
+      jq -e '(has("params") | not) or (.params | type == "object")' "$body" >/dev/null || die '"params" must be a JSON object of the settings to change'
+      send="$WORK_DIR/tmp/.style-body.json"
+      style_body "$f" "$body" >"$send"
+    fi
+    "$API" PATCH "$(endpoint "$t" "$id")" "@$send" >/dev/null
+    [[ "$send" == "$body" ]] || rm -f "$send"
     f="$(snapshot "$t" "$id")"
-    commit_snap "$f" "change: $(kind "$t") $id ($(jq -r 'keys|join(", ")' "$body"))"
+    changed="$(jq -r '[keys[] as $k | if $k == "params" then (.params | keys | map("params." + .))[] else $k end] | join(", ")' "$body")"
+    commit_snap "$f" "change: $(kind "$t") $id ($changed)"
     echo "updated $(kind "$t") $id; commit $(git rev-parse --short HEAD)"
-    jq '.data.attributes | {id, title, alias, state, published}' "$f" 2>/dev/null || true
+    if [[ "$(kind "$t")" == template-styles ]]; then
+      jq --slurpfile body "$body" ".data.attributes | {id, template, title, home} + {params: ($PARAMS_OBJ | with_entries(select(.key as \$k | (\$body[0].params // {}) | has(\$k))))}" "$f"
+    else
+      jq '.data.attributes | {id, title, alias, state, published}' "$f" 2>/dev/null || true
+    fi
     ;;
   restore)
     file="$1"
@@ -60,6 +85,8 @@ case "$cmd" in
                     | with_entries(select(.value != null))' "$file" >"$WORK_DIR/tmp/restore.json" ;;
       modules) jq '.data.attributes | {title, content, published, position, showtitle}
                     | with_entries(select(.value != null))' "$file" >"$WORK_DIR/tmp/restore.json" ;;
+      template-styles) jq ".data.attributes | {title, params: $PARAMS_OBJ}
+                    | with_entries(select(.value != null))" "$file" >"$WORK_DIR/tmp/restore.json" ;;
       *) die "unknown snapshot type $t" ;;
     esac
     "$API" PATCH "$(endpoint "$t" "$id")" "@$WORK_DIR/tmp/restore.json" >/dev/null
@@ -68,10 +95,14 @@ case "$cmd" in
     commit_snap "$f" "content: restored $t $id"
     echo "restored $t $id from $file"
     ;;
+  styles)
+    "$API" GET 'templates/styles/site?page%5Blimit%5D=100' \
+      | jq -r '.data[]? | "\(.id)\t\(.attributes.template)\t\(if (.attributes.home|tostring) != "0" then "default" else "-" end)\t\(.attributes.title)"'
+    ;;
   find)
     q="${1:?usage: just articles-find <query>}"
     "$API" GET "content/articles?filter%5Bsearch%5D=$(jq -rn --arg q "$q" '$q|@uri')&page%5Blimit%5D=20" \
       | jq -r '.data[]? | "\(.id)\t\(.attributes.state)\t\(.attributes.title)"'
     ;;
-  *) die "usage: content.sh get|update|restore|find ..." ;;
+  *) die "usage: content.sh get|update|restore|find|styles ..." ;;
 esac

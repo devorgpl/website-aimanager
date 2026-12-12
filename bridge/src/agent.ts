@@ -73,8 +73,9 @@ export class Agent {
     const resourceLoader = new DefaultResourceLoader({
       cwd: this.cfg.workDir,
       agentDir,
-      // SKILL.md lives at the workspace root; load it explicitly (no project-trust prompt needed).
-      additionalSkillPaths: [join(this.cfg.workDir, "SKILL.md")],
+      // SKILL.md lives at the workspace root, reference skills in skills/; load them explicitly
+      // (no project-trust prompt needed).
+      additionalSkillPaths: [join(this.cfg.workDir, "SKILL.md"), join(this.cfg.workDir, "skills")],
     });
     await resourceLoader.reload();
 

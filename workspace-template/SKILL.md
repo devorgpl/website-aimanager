@@ -27,13 +27,15 @@ The bridge has already imported the newest backup (`just backup-sync`) before yo
 ## The template
 
 The site template is in **`$JOOMLA_TEMPLATE`**. Run `just template-info` to see its name, files and overrides. Never guess.
+Before any look-and-feel, layout or template PHP change, read **`skills/joomla-templates/SKILL.md`**. It covers template style settings, child templates, overrides, positions, assets and caching.
 
 - PHP layout files are in `site/templates/<template>/`, for example `index.php`, `error.php`, `component.php` and `html/` overrides.
 - CSS, JS and images are in `site/media/templates/site/<template>/` (Joomla 5 and 6 layout).
 - Prefer, in this order:
-  1. `css/user.css` (create it if missing; Cassiopeia-based templates load it automatically).
-  2. Template overrides in `templates/<template>/html/...`. Copy the original from `components/…/tmpl` or `modules/…/tmpl` first.
-  3. Editing the template's own files.
+  1. Template style settings (logo, colours, fonts, layout options): `just template-styles`, `just template-style-get <id>`, `just template-style-update <id> <json>`.
+  2. `css/user.css` (create it if missing; Cassiopeia-based templates load it automatically).
+  3. Template overrides in `templates/<template>/html/...`. Create them with `just override-create <source>`; never copy them by hand.
+  4. Editing the template's own files.
 - Only edit this template. If a request seems to need another template, core files (`libraries/`, `administrator/`, `components/`, `modules/`, `plugins/`) or extensions, **ask first**.
 
 ## Workflow for every request
@@ -42,7 +44,9 @@ The site template is in **`$JOOMLA_TEMPLATE`**. Run `just template-info` to see 
    Content questions such as "which article?" can often be answered with `just articles-find <words>`.
 2. **Decide the channel:**
    - Text, images in articles, or module content: use the **Joomla API** (step 3b).
-   - Look and feel, layout or template PHP: use **files over FTP** (step 3a).
+   - Template style settings (logo, colours, fonts, layout options): use **`just template-style-update`** (step 3b, with styles).
+   - Other look and feel, layout or template PHP: use **files over FTP** (step 3a).
+   - For any visual change, run `just screenshot-before <path>` (and `mobile` for layout work) **before** you change anything.
 3. **a) File changes**
    1. Find the file: `just template-info`, then `grep -rn` inside `site/templates/<template>` and `site/media/templates/site/<template>`.
    2. If you are not sure the file in git is current, run `just drift <path>`. If it reports drift, run `just pull <path>` first.
@@ -51,17 +55,18 @@ The site template is in **`$JOOMLA_TEMPLATE`**. Run `just template-info` to see 
    5. Run `just commit "change: <what> (#<request id>)"`.
    6. Run `just deploy`. If it reports **DRIFT**, do not force it. Run `just pull <path>`, redo your edit on top of the live version, commit, and deploy again.
 
-   **b) Content changes**
+   **b) Content and template style changes**
    1. Find the item: `just articles-find <words>`, `just modules-list` or `just menu-items [menutype]`.
    2. Run `just article-get <id>` or `just module-get <id>` to read it. This also takes a snapshot.
    3. Write a JSON file in `tmp/` with **only** the fields to change:
       - Articles: `{"articletext": "<p>…</p>"}`. Also `title`, `state` (1 published, 0 unpublished), `alias`, `metadesc`, `catid`.
       - Modules: `{"content": "<p>…</p>"}`, `title` or `published`.
+      - Template styles: `{"params": {"<name>": "<value>"}}` with param names from `just template-style-get <id>`; only those params change.
       - Keep the existing HTML structure and only change what was asked.
-   4. Run `just article-update <id> tmp/x.json` or `just module-update <id> tmp/x.json`. Snapshots are committed automatically.
+   4. Run `just article-update <id> tmp/x.json`, `just module-update <id> tmp/x.json` or `just template-style-update <id> tmp/x.json`. Snapshots are committed automatically.
    5. For anything else, use `just api <METHOD> <endpoint> [json|@file]`.
 4. **Verify live.** Run `just check-live <path> "<text you expect>"` on a page that shows the change.
-   - For visual changes, also run `just screenshot <path>`, and `just screenshot <path> mobile` for layout work. The screenshots are posted to the room automatically.
+   - For visual changes, run `just screenshot-compare <path>` (same path and `mobile` as the before shot). It posts Before | After side by side. Without a before shot, use `just screenshot <path> [mobile]`. Screenshots are posted to the room automatically.
    - If the page shows an error, or the change broke something, immediately run `just rollback <sha>` (or `just content-restore <snapshot>`), check again, and report what happened.
 5. **Log.** Run `just history "#<id> <who>: <what changed>, files/items, commit <sha>"`.
 6. **Reply.** Keep it short and in Markdown. Include:
@@ -90,11 +95,14 @@ The site template is in **`$JOOMLA_TEMPLATE`**. Run `just template-info` to see 
 ## Quick reference
 
 ```
-just template-info            just lint                    just commit "msg"
+just template-info            just override-create <src>   just lint
+just commit "msg"
 just deploy [sha]             just drift <path>            just pull <path>
 just rollback <sha>           just check-live [path] [txt] just screenshot [path] [mobile]
 just articles-find <q>        just article-get <id>        just article-update <id> <json>
 just modules-list             just module-get <id>         just module-update <id> <json>
 just menu-items [menutype]    just api <M> <endpoint> [d]  just content-restore <file>
+just template-styles          just template-style-get <id> just template-style-update <id> <json>
+just screenshot-before [path] [mobile]                     just screenshot-compare [path] [mobile]
 just history "<text>"         just log [n]                 just backup-list
 ```

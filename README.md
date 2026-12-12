@@ -25,6 +25,7 @@ Matrix room (E2EE) ──► bridge (Node, matrix-bot-sdk) ──► pi agent se
                                                            ├─ content-snapshots/  API JSON before/after changes
                                                            ├─ HISTORY.md          request log
                                                            ├─ SKILL.md            how the agent must work
+                                                           ├─ skills/             reference skills (joomla-templates)
                                                            └─ justfile            the agent's commands
 ```
 
@@ -76,12 +77,13 @@ Each thread is its own agent conversation: a new message in the room starts a fr
 | Area | Recipes |
 |---|---|
 | Backups | `backup-list`, `backup-sync [force]` |
-| Files | `template-info`, `lint`, `commit "msg"`, `deploy [sha]`, `drift <path>`, `pull <path>`, `rollback <sha>` |
+| Files | `template-info`, `override-create <source>`, `lint`, `commit "msg"`, `deploy [sha]`, `drift <path>`, `pull <path>`, `rollback <sha>` |
 | Content | `articles-find`, `article-get`, `article-update`, `modules-list`, `module-get`, `module-update`, `menu-items`, `api`, `content-restore` |
-| Checks | `check-live [path] [text]`, `screenshot [path] [mobile]` |
+| Template styles | `template-styles`, `template-style-get <id>`, `template-style-update <id> <json>` (merges only the given params) |
+| Checks | `check-live [path] [text]`, `screenshot [path] [mobile]`, `screenshot-before` / `screenshot-compare [path] [mobile]` (Before \| After side by side) |
 | Log | `history "text"`, `log [n]` |
 
-The scripts live in the image (`/opt/agent/scripts`). `justfile`, `SKILL.md`, `AGENTS.md` and `.gitignore` in `/work` are refreshed from the image on every start. `HISTORY.md` is never overwritten.
+The scripts live in the image (`/opt/agent/scripts`). `justfile`, `SKILL.md`, `skills/` (reference skills such as `joomla-templates`), `AGENTS.md` and `.gitignore` in `/work` are refreshed from the image on every start. `HISTORY.md` is never overwritten.
 
 ### How a backup is imported
 

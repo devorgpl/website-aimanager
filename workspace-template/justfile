@@ -43,6 +43,10 @@ template-info:
     echo "## media"
     find media/templates/site/{{template}} -type f 2>/dev/null | grep -vE '\.(png|jpe?g|gif|webp|svg|woff2?|ttf|eot)$' | sort | head -100 || true
 
+# Copy a core layout into html/ as an override (commits + deploys the unchanged copy): com_content/article[/default] | mod_menu[/default] | plg_<group>_<name>[/layout] | layouts/joomla/... ; without a view/layout it lists what exists
+override-create source:
+    @"{{scripts}}/override.sh" "$1"
+
 # PHP syntax check of changed .php files (working tree, or a commit)
 lint *rev:
     @"{{scripts}}/lint.sh" "$@"
@@ -110,6 +114,18 @@ menu-items *menutype:
       "{{scripts}}/api.sh" GET "menus/site/items?filter%5Bmenutype%5D=$1&page%5Blimit%5D=200" | jq -r '.data[]? | "\(.id)\t\(.attributes.published)\t\(.attributes.link)\t\(.attributes.title)"'
     fi
 
+# List site template styles (id, template, default, title)
+template-styles:
+    @"{{scripts}}/content.sh" styles
+
+# Show a template style and its params (and save a snapshot)
+template-style-get id:
+    @"{{scripts}}/content.sh" get styles "$1"
+
+# Change template style settings from a JSON file, e.g. {"params": {"colorName": "colors_alternative"}}; only the given params change; snapshots before/after
+template-style-update id json-file:
+    @"{{scripts}}/content.sh" update styles "$1" "$2"
+
 # Restore an item from a content snapshot file
 content-restore file:
     @"{{scripts}}/content.sh" restore "$1"
@@ -121,12 +137,23 @@ check-live *args:
 
 # Screenshot a live page (posted to Matrix after the reply; run check-live on it first): just screenshot / [mobile]
 screenshot path="/" *variant:
+    @just _shot "" "$@"
+
+# Before a visual change: save a "before" shot of a page (not posted): just screenshot-before / [mobile]
+screenshot-before path="/" *variant:
+    @just _shot --before "$@"
+
+# After the change: post before/after side by side for the same page and device: just screenshot-compare / [mobile]
+screenshot-compare path="/" *variant:
+    @just _shot --compare "$@"
+
+_shot mode path *variant:
     #!/usr/bin/env bash
     [[ -f /opt/agent/browser/screenshot.mjs ]] || { echo "screenshots unavailable: image built with WITH_BROWSER=0"; exit 1; }
     source "{{scripts}}/lib.sh"
     http_guard_check
-    url="$1"; [[ "$url" =~ ^https?:// ]] || url="{{site_url}}/${url#/}"
-    node /opt/agent/browser/screenshot.mjs "$url" ${2:-}
+    url="$2"; [[ "$url" =~ ^https?:// ]] || url="{{site_url}}/${url#/}"
+    node /opt/agent/browser/screenshot.mjs "$url" ${3:-} ${1:-}
 
 # ---------------------------------------------------------------- log
 # Append a line to HISTORY.md
