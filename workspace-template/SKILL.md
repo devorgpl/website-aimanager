@@ -18,7 +18,7 @@ Your changes go live immediately, and nobody reviews them first. Be careful, mak
 | `site/` | Mirror of the live Joomla root, tracked in git. Edit files here. |
 | `backups/` | Downloaded Akeeba archives and SQL dumps. Read-only for you. |
 | `content-snapshots/` | JSON snapshots of articles/modules taken before and after API changes. |
-| `HISTORY.md` | Request log. The bridge records requests and results; you add notes with `just history`. |
+| `HISTORY.md` | Request log. The bridge records requests and results; you add notes with `just history`. Older entries are in `history/HISTORY-NNNN.md` (rotated at 100 kB, highest number is newest). |
 | `justfile` | Your tools. Run `just --list` when unsure. |
 | `tmp/` | Scratch space. |
 

@@ -103,7 +103,7 @@ export class Commands {
             const res = await just(work, "rollback", sha);
             delete process.env.REQUESTED_BY;
             this.history.note(`${sender} ran rollback ${sha}: ${res.code === 0 ? "ok" : "FAILED"}`);
-            await git(work, "add", "HISTORY.md");
+            await git(work, "add", "-A", "--", ...this.history.gitPaths());
             await git(work, "commit", "-q", "-m", `history: rollback ${sha}`);
             return res;
           });

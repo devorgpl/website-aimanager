@@ -156,7 +156,7 @@ export class Worker {
       const dirty = (await git(work, "status", "--porcelain", "--", "site", "content-snapshots")).output.trim();
       if (dirty) reply += `\n\n⚠️ Uncommitted changes left in the workspace:\n${codeBlock(dirty, 800)}`;
       this.history.outcome(req.id, status, commits, reply);
-      await git(work, "add", "HISTORY.md");
+      await git(work, "add", "-A", "--", ...this.history.gitPaths());
       await git(work, "commit", "-q", "-m", `history: #${req.id}`, "--trailer", `Requested-by: ${req.sender}`);
       if (process.env.GIT_REMOTE) {
         const p = await git(work, "push", "-q", "origin", "HEAD");
