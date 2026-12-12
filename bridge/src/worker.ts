@@ -133,7 +133,7 @@ export class Worker {
       const prompt =
         `[${req.sender}] (request #${req.id})\n${req.text}\n\n` +
         `Follow SKILL.md. Reply in Markdown for a Matrix chat: short, with live URL(s), files/items changed and commit SHA(s).`;
-      const result = await this.agent.run(prompt, (tool, args) => {
+      const result = await this.agent.run(req.target.threadRoot, prompt, (tool, args) => {
         const cmd = typeof args?.command === "string" ? args.command.trim() : "";
         const m = tool === "bash" ? cmd.match(/(?:^|[;&|]\s*)(just\s+[^\n;&|]{0,160})/) : null;
         if (m) void this.notify(t, `▶ \`${m[1]}\``).catch(() => {});

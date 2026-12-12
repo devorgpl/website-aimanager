@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type AgentSession,
@@ -18,33 +18,57 @@ export interface RunResult {
 
 export type ToolListener = (toolName: string, args: any) => void;
 
-/** One shared, persistent pi session for the whole room. */
+/**
+ * One persistent pi session per Matrix thread. Requests run one at a time, so only the session of the
+ * thread being worked on is kept open; the thread root -> session file map lives in /data.
+ */
 export class Agent {
   private session?: AgentSession;
+  /** Thread root of the open session. */
+  private thread?: string;
   private modelRuntime?: ModelRuntime;
+  private model?: any;
   private toolListener?: ToolListener;
+  private threads: Record<string, string> = {};
 
-  constructor(private cfg: Config) {}
+  constructor(private cfg: Config) {
+    try {
+      this.threads = JSON.parse(readFileSync(paths(cfg).threadSessions, "utf8"));
+    } catch {}
+  }
 
   get busy() {
     return this.session?.isStreaming ?? false;
   }
 
-  async init(fresh = false) {
+  private saveThreads() {
+    writeFileSync(paths(this.cfg).threadSessions, JSON.stringify(this.threads, null, 2));
+  }
+
+  /** Load the model runtime and check that the configured model exists. */
+  async init() {
     const agentDir = getAgentDir();
-    const sessionDir = paths(this.cfg).sessions;
-    mkdirSync(sessionDir, { recursive: true });
+    mkdirSync(paths(this.cfg).sessions, { recursive: true });
 
     this.modelRuntime ??= await ModelRuntime.create({
       authPath: join(agentDir, "auth.json"),
       modelsPath: join(agentDir, "models.json"),
     });
-    const { provider, model: modelId, thinking } = this.cfg.llm;
+    const { provider, model: modelId } = this.cfg.llm;
     const model = this.modelRuntime.getModel(provider, modelId);
     if (!model) {
       const available = (await this.modelRuntime.getAvailable()).map((m) => `${m.provider}/${m.id}`);
       throw new Error(`Model ${provider}/${modelId} not found. Available: ${available.join(", ") || "none"}`);
     }
+    this.model = model;
+  }
+
+  /** Open the session of a thread: the one it used before, or a new one for a new thread. */
+  private async openThread(threadRoot: string) {
+    if (this.session && this.thread === threadRoot) return;
+    if (!this.model) await this.init();
+    const agentDir = getAgentDir();
+    const sessionDir = paths(this.cfg).sessions;
 
     const resourceLoader = new DefaultResourceLoader({
       cwd: this.cfg.workDir,
@@ -55,25 +79,37 @@ export class Agent {
     await resourceLoader.reload();
 
     this.session?.dispose();
+    this.session = undefined;
+    this.thread = undefined;
+    // A session file is written only once it has a message, so a mapped file may not exist.
+    const known = this.threads[threadRoot];
+    const sessionManager =
+      known && existsSync(known)
+        ? SessionManager.open(known, sessionDir)
+        : SessionManager.create(this.cfg.workDir, sessionDir);
+    const file = sessionManager.getSessionFile();
+    if (file && file !== known) {
+      this.threads[threadRoot] = file;
+      this.saveThreads();
+    }
     const { session } = await createAgentSession({
       cwd: this.cfg.workDir,
       agentDir,
       modelRuntime: this.modelRuntime,
-      model,
-      thinkingLevel: thinking as never,
+      model: this.model,
+      thinkingLevel: this.cfg.llm.thinking as never,
       resourceLoader,
-      sessionManager: fresh
-        ? SessionManager.create(this.cfg.workDir, sessionDir)
-        : SessionManager.continueRecent(this.cfg.workDir, sessionDir),
+      sessionManager,
     });
     session.subscribe((e: any) => {
       if (e.type === "tool_execution_start") this.toolListener?.(e.toolName, e.args);
     });
     this.session = session;
+    this.thread = threadRoot;
   }
 
-  async run(prompt: string, onTool?: ToolListener): Promise<RunResult> {
-    if (!this.session) await this.init();
+  async run(threadRoot: string, prompt: string, onTool?: ToolListener): Promise<RunResult> {
+    await this.openThread(threadRoot);
     const s = this.session!;
     let aborted = false;
     // Only text produced during this run counts; getLastAssistantText() could return an older reply.
@@ -108,9 +144,18 @@ export class Agent {
     await this.session?.abort();
   }
 
-  async reset() {
-    await this.abort();
-    await this.init(true);
+  /** Forget a thread's conversation: its next request starts a fresh session. */
+  async reset(threadRoot: string) {
+    if (this.thread === threadRoot) {
+      await this.abort();
+      this.session?.dispose();
+      this.session = undefined;
+      this.thread = undefined;
+    }
+    if (threadRoot in this.threads) {
+      delete this.threads[threadRoot];
+      this.saveThreads();
+    }
   }
 }
 

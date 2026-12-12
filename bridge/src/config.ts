@@ -71,4 +71,5 @@ export const paths = (c: Config) => ({
   roomState: join(c.dataDir, "room.json"),
   queueState: join(c.dataDir, "queue.json"),
   sessions: join(c.dataDir, "pi", "sessions"),
+  threadSessions: join(c.dataDir, "pi", "threads.json"),
 });

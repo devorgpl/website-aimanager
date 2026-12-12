@@ -16,7 +16,7 @@ Deployment is autonomous: there is no approval step. The safety nets are:
 - `!rollback`
 
 ```
-Matrix room (E2EE) ──► bridge (Node, matrix-bot-sdk) ──► pi agent session (shared by everyone in the room)
+Matrix room (E2EE) ──► bridge (Node, matrix-bot-sdk) ──► pi agent session (one per thread)
                          │  queue: one request at a time         │ tools: read/edit/write/bash
                          │  runs `just backup-sync` first        ▼
                          └──────────────────────────────► /work  (git)
@@ -60,13 +60,13 @@ Write what you want in the room. Each request gets a thread. Progress lines (`�
 | `!status` | current request, queue, last backup, last commits |
 | `!queue` | pending requests |
 | `!stop` | abort the running request |
-| `!new` | forget the conversation context (fresh pi session) |
+| `!new` | in a thread: forget that thread's conversation (fresh pi session) |
 | `!backup` | check FTP for a new backup now |
 | `!history [n]` | last *n* HISTORY.md entries |
 | `!rollback <sha>` | revert a commit and push the old files/content live |
 | `!help` | |
 
-Everyone allowed in the room shares **one** agent conversation and one queue. Requests run strictly one after another. Each request is tagged with its sender in:
+Each thread is its own agent conversation: a new message in the room starts a fresh pi session, and replies in a thread continue that thread's session. Everyone allowed in the room shares one queue. Requests run strictly one after another. Each request is tagged with its sender in:
 - the prompt
 - `HISTORY.md`
 - git commit trailers (`Requested-by:`)

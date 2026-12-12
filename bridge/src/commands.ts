@@ -12,7 +12,7 @@ Commands:
 - \`!status\` — current request, queue and last commits
 - \`!queue\` — pending requests
 - \`!stop\` — abort the request that is running
-- \`!new\` — start a fresh agent conversation (forget context)
+- \`!new\` — in a thread: forget that thread's conversation (each new thread starts fresh anyway)
 - \`!backup\` — check FTP for a new Akeeba backup now
 - \`!history [n]\` — last n entries of HISTORY.md
 - \`!rollback <sha>\` — revert a commit and re-deploy its files
@@ -69,12 +69,14 @@ export class Commands {
         }
         return true;
       case "new":
-        if (this.worker.current) {
-          await reply("A request is running; `!stop` it first.");
+        if (t.threadRoot === t.eventId) {
+          await reply("Every new message outside a thread already starts a fresh agent session. Use `!new` inside a thread to forget its conversation.");
+        } else if (this.worker.current?.target.threadRoot === t.threadRoot) {
+          await reply("A request is running in this thread; `!stop` it first.");
         } else {
-          await this.agent.reset();
-          this.history.note(`${sender} started a fresh agent session`);
-          await reply("🆕 Fresh agent session started.");
+          await this.agent.reset(t.threadRoot);
+          this.history.note(`${sender} reset the agent session of a thread`);
+          await reply("🆕 This thread's next request starts a fresh agent session.");
         }
         return true;
       case "backup":
