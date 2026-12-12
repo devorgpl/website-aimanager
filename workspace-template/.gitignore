@@ -1,0 +1,12 @@
+# Downloaded Akeeba archives and SQL dumps (large; not versioned)
+/backups/
+# Scratch space: extraction, drift copies, screenshots
+/tmp/
+# Never version secrets or runtime folders of the site
+/site/configuration.php
+/site/cache/
+/site/tmp/
+/site/logs/
+/site/administrator/cache/
+/site/administrator/logs/
+/site/installation/

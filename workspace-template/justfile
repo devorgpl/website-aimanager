@@ -1,0 +1,139 @@
+# Joomla site agent — common tasks. Run `just --list`.
+# Scripts live in the image; this file is replaced on every container start.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+set positional-arguments
+
+scripts := env_var_or_default("AGENT_SCRIPTS", "/opt/agent/scripts")
+template := env_var('JOOMLA_TEMPLATE')
+site_url := env_var('JOOMLA_URL')
+
+# List recipes
+default:
+    @just --list --unsorted
+
+# ---------------------------------------------------------------- backups
+# List Akeeba archives on FTP
+backup-list:
+    #!/usr/bin/env bash
+    source "{{scripts}}/lib.sh"
+    printf 'cls -l %q\nbye\n' "${FTP_BACKUP_DIR%/}/" | lftp_run
+
+# Import the newest Akeeba backup (zip/jpa) into site/ if it is new; `just backup-sync force` re-imports
+backup-sync *force:
+    @"{{scripts}}/backup-sync.sh" "$@"
+
+# ---------------------------------------------------------------- files (FTP)
+# Show the active template, its paths, files and overrides
+template-info:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd site
+    echo "template:  {{template}}"
+    echo "files:     site/templates/{{template}}/"
+    echo "media:     site/media/templates/site/{{template}}/   (css/js/images in Joomla 5/6)"
+    echo "user.css:  $(ls media/templates/site/{{template}}/css/user.css 2>/dev/null || echo 'not present — create media/templates/site/{{template}}/css/user.css')"
+    echo
+    echo "## template files"
+    find templates/{{template}} -type f -not -path '*/html/*' 2>/dev/null | sort | head -100
+    echo
+    echo "## overrides (templates/{{template}}/html)"
+    find templates/{{template}}/html -type f 2>/dev/null | sort | head -100 || true
+    echo
+    echo "## media"
+    find media/templates/site/{{template}} -type f 2>/dev/null | grep -vE '\.(png|jpe?g|gif|webp|svg|woff2?|ttf|eot)$' | sort | head -100 || true
+
+# PHP syntax check of changed .php files (working tree, or a commit)
+lint *rev:
+    @"{{scripts}}/lint.sh" "$@"
+
+# Commit everything changed in site/ with a message (adds Requested-by trailer)
+commit message:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git add -A site content-snapshots
+    git diff --cached --quiet && { echo "nothing to commit"; exit 0; }
+    git commit -q -m "$1" --trailer "Requested-by: ${REQUESTED_BY:-agent}"
+    git show --stat --format='committed %h %s' HEAD | head -30
+
+# Upload the files changed in a commit (default HEAD) after lint + drift check
+deploy *rev:
+    @"{{scripts}}/deploy.sh" "$@"
+
+# Show whether live files differ from git
+drift +paths:
+    @"{{scripts}}/drift.sh" "$@"
+
+# Take live files/dirs into site/ and commit them
+pull +paths:
+    @"{{scripts}}/pull.sh" "$@"
+
+# Revert a commit's site/content changes and push the old versions live
+rollback sha:
+    @"{{scripts}}/rollback.sh" "$1"
+
+# ---------------------------------------------------------------- content (Joomla API)
+# Raw Joomla API call: just api GET content/articles/12 | just api PATCH modules/site/5 @tmp/body.json
+api method endpoint *data:
+    @"{{scripts}}/api.sh" "$@"
+
+# Search articles by title/text
+articles-find query:
+    @"{{scripts}}/content.sh" find "$1"
+
+# Show an article (and save a snapshot)
+article-get id:
+    @"{{scripts}}/content.sh" get articles "$1"
+
+# Update an article from a JSON file with only the fields to change (e.g. {"articletext": "..."}); snapshots before/after
+article-update id json-file:
+    @"{{scripts}}/content.sh" update articles "$1" "$2"
+
+# List site modules (id, position, title)
+modules-list:
+    @"{{scripts}}/api.sh" GET 'modules/site?page%5Blimit%5D=200' | jq -r '.data[]? | "\(.id)\t\(.attributes.position // "-")\t\(.attributes.module)\t\(.attributes.title)"'
+
+# Show a site module (and save a snapshot)
+module-get id:
+    @"{{scripts}}/content.sh" get modules "$1"
+
+# Update a site module from a JSON file (e.g. {"content": "..."}); snapshots before/after
+module-update id json-file:
+    @"{{scripts}}/content.sh" update modules "$1" "$2"
+
+# List menus, or the items of one menu type
+menu-items *menutype:
+    #!/usr/bin/env bash
+    if [ -z "${1:-}" ]; then
+      "{{scripts}}/api.sh" GET menus/site | jq -r '.data[]? | "\(.attributes.menutype)\t\(.attributes.title)"'
+    else
+      "{{scripts}}/api.sh" GET "menus/site/items?filter%5Bmenutype%5D=$1&page%5Blimit%5D=200" | jq -r '.data[]? | "\(.id)\t\(.attributes.published)\t\(.attributes.link)\t\(.attributes.title)"'
+    fi
+
+# Restore an item from a content snapshot file
+content-restore file:
+    @"{{scripts}}/content.sh" restore "$1"
+
+# ---------------------------------------------------------------- checks
+# Check a live page for HTTP errors / PHP errors / expected text: just check-live /about "New footer"
+check-live *args:
+    @"{{scripts}}/check-live.sh" "$@"
+
+# Screenshot a live page (posted to Matrix after the reply; run check-live on it first): just screenshot / [mobile]
+screenshot path="/" *variant:
+    #!/usr/bin/env bash
+    [[ -f /opt/agent/browser/screenshot.mjs ]] || { echo "screenshots unavailable: image built with WITH_BROWSER=0"; exit 1; }
+    source "{{scripts}}/lib.sh"
+    http_guard_check
+    url="$1"; [[ "$url" =~ ^https?:// ]] || url="{{site_url}}/${url#/}"
+    node /opt/agent/browser/screenshot.mjs "$url" ${2:-}
+
+# ---------------------------------------------------------------- log
+# Append a line to HISTORY.md
+history +text:
+    #!/usr/bin/env bash
+    printf -- '- %s — %s\n' "$(date -u '+%F %T UTC')" "$*" >> HISTORY.md
+
+# Last commits
+log n="15":
+    @git log -{{n}} --format='%h %ad %s' --date=format:'%F %H:%M'

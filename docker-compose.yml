@@ -1,0 +1,15 @@
+services:
+  agent:
+    build:
+      context: .
+      args:
+        WITH_BROWSER: "1"   # 0 = smaller image without `just screenshot`
+    image: joomla-site-agent:latest
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data/work:/work   # git workspace: site/, backups/, HISTORY.md, ...
+      - ./data/state:/data  # Matrix sync + E2EE keys, pi sessions, queue
+    # If the model runs on the host (Ollama, llama.cpp, vLLM …), reach it as http://host.docker.internal:<port>/v1
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
